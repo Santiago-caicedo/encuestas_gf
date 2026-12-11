@@ -13,7 +13,9 @@ TIPOS_TERCERO_DEFAULT = [
 ]
 
 
-@rate_limit(key_prefix='encuesta', max_requests=10, window_seconds=60)
+# Solo se limitan los envíos (POST): abrir el formulario no cuenta. El tope es alto
+# porque los empleados de una misma empresa suelen salir por una sola IP.
+@rate_limit(key_prefix='encuesta', max_requests=30, window_seconds=60, methods=('POST',))
 def ver_encuesta_publica(request, slug):
     empresa = get_object_or_404(EmpresaCliente, slug=slug, activo=True)
 
@@ -27,7 +29,9 @@ def ver_encuesta_publica(request, slug):
         datos = request.POST
 
         # SEGURIDAD: Sanitizar todos los datos de entrada para prevenir XSS
-        campos_excluidos = ['csrfmiddlewaretoken', 'nombre', 'area', 'cargo', 'tipo_tercero', 'nombre_contacto']
+        # 'nombre_contacto' (nombre del diligenciante) NO se excluye: no tiene columna
+        # propia, así que se guarda dentro de respuestas_data.
+        campos_excluidos = ['csrfmiddlewaretoken', 'nombre', 'area', 'cargo', 'tipo_tercero']
         respuestas_raw = {k: v for k, v in datos.items() if k not in campos_excluidos}
         respuestas_sanitizadas = sanitize_dict(respuestas_raw)
 

@@ -564,7 +564,7 @@ def exportar_excel(request, id):
     # 3. ESCRIBIMOS EL ENCABEZADO
     headers = [
         'ID', 'Fecha Registro', 'Tipo Tercero', 'Nombre / Razón Social',
-        'Área', 'Cargo', 'IP Origen'
+        'Nombre del Diligenciante', 'Área', 'Cargo', 'IP Origen'
     ]
 
     # Columnas de campos adicionales personalizados (ej: NIT/Cédula)
@@ -582,6 +582,14 @@ def exportar_excel(request, id):
             'SAGRILAFT - ¿Datos Actualizados?',
             'SAGRILAFT - ¿Fue Informado?',
             'SAGRILAFT - ¿Conoce Canales Denuncia?'
+        ])
+
+    if empresa.tiene_sarlaft:
+        headers.extend([
+            'SARLAFT - ¿Conoce Sistema?',
+            'SARLAFT - ¿Datos Actualizados?',
+            'SARLAFT - ¿Fue Informado?',
+            'SARLAFT - ¿Conoce Canales Denuncia?'
         ])
 
     if empresa.tiene_ptee:
@@ -604,6 +612,7 @@ def exportar_excel(request, id):
             reg.fecha_registro.strftime("%d/%m/%Y %H:%M"),
             reg.tipo_tercero,
             reg.nombre_respondiente,
+            data.get('nombre_contacto', '-'),
             reg.area,
             reg.cargo,
             reg.ip_origen
@@ -623,6 +632,14 @@ def exportar_excel(request, id):
                 data.get('p6_sagrilaft_actualizado', '-'),
                 data.get('p7_sagrilaft_informado', '-'),
                 data.get('p8_sagrilaft_denuncia', '-')
+            ])
+
+        if empresa.tiene_sarlaft:
+            row.extend([
+                data.get('p5_sarlaft_conoce', '-'),
+                data.get('p6_sarlaft_actualizado', '-'),
+                data.get('p7_sarlaft_informado', '-'),
+                data.get('p8_sarlaft_denuncia', '-')
             ])
 
         if empresa.tiene_ptee:

@@ -5,7 +5,7 @@ import re
 import html
 from functools import wraps
 from django.core.cache import cache
-from django.http import HttpResponseForbidden
+from django.http import HttpResponse
 
 
 def sanitize_string(value):
@@ -73,7 +73,7 @@ def validate_hex_color(color):
     return '#000000'
 
 
-def rate_limit(key_prefix, max_requests=5, window_seconds=60):
+def rate_limit(key_prefix, max_requests=5, window_seconds=60, methods=None):
     """
     Decorador para limitar la tasa de peticiones.
 
@@ -81,25 +81,36 @@ def rate_limit(key_prefix, max_requests=5, window_seconds=60):
         key_prefix: Prefijo para la clave de cache (ej: 'encuesta')
         max_requests: Número máximo de peticiones permitidas
         window_seconds: Ventana de tiempo en segundos
+        methods: Métodos HTTP que cuentan para el límite (ej: ('POST',)).
+                 None = cuentan todos.
     """
     def decorator(view_func):
         @wraps(view_func)
         def wrapper(request, *args, **kwargs):
+            if methods is not None and request.method not in methods:
+                return view_func(request, *args, **kwargs)
+
             # Obtener IP del cliente
             ip = get_client_ip(request)
             cache_key = f"rate_limit:{key_prefix}:{ip}"
 
-            # Obtener contador actual
-            request_count = cache.get(cache_key, 0)
+            # Ventana fija: la clave se crea una sola vez con su vencimiento y
+            # después solo se incrementa, así el bloqueo termina a los
+            # window_seconds aunque sigan llegando peticiones.
+            cache.add(cache_key, 0, window_seconds)
+            try:
+                request_count = cache.incr(cache_key)
+            except ValueError:
+                # La clave venció entre el add y el incr
+                cache.set(cache_key, 1, window_seconds)
+                request_count = 1
 
-            if request_count >= max_requests:
-                return HttpResponseForbidden(
+            if request_count > max_requests:
+                return HttpResponse(
                     '<h1>Demasiadas solicitudes</h1>'
-                    '<p>Has excedido el límite de envíos. Por favor espera unos minutos antes de intentar nuevamente.</p>'
+                    '<p>Has excedido el límite de envíos. Por favor espera un minuto antes de intentar nuevamente.</p>',
+                    status=429,
                 )
-
-            # Incrementar contador
-            cache.set(cache_key, request_count + 1, window_seconds)
 
             return view_func(request, *args, **kwargs)
         return wrapper
