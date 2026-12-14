@@ -8,6 +8,9 @@ from empresas.models import EmpresaCliente
 from django.contrib.auth.models import User
 from django.db.models import Count, Q, Avg
 from formularios.models import RegistroEncuesta
+from formularios.encuestas import (
+    V1, V2, PREGUNTAS_V2, PREGUNTA_CAPACITACION, COLUMNAS_CSV, version_de_registro,
+)
 from django.core.paginator import Paginator
 import csv
 from django.http import HttpResponse
@@ -148,7 +151,10 @@ def metricas_globales(request):
     total_sagrilaft = registros_sagrilaft.count()
 
     if total_sagrilaft > 0:
-        conocen_sagrilaft = registros_sagrilaft.filter(respuestas_data__p5_sagrilaft_conoce='SI').count()
+        # V1 pregunta si "conoce" el sistema y V2 si "ha escuchado hablar" de él
+        conocen_sagrilaft = registros_sagrilaft.filter(
+            Q(respuestas_data__p5_sagrilaft_conoce='SI') | Q(respuestas_data__v2_p5_sagrilaft_escuchado='SI')
+        ).count()
         no_conocen_sagrilaft = total_sagrilaft - conocen_sagrilaft
         pct_conoce_sagrilaft = round((conocen_sagrilaft / total_sagrilaft) * 100, 1)
     else:
@@ -164,7 +170,9 @@ def metricas_globales(request):
     total_ptee = registros_ptee.count()
 
     if total_ptee > 0:
-        conocen_ptee = registros_ptee.filter(respuestas_data__p9_ptee_conoce='SI').count()
+        conocen_ptee = registros_ptee.filter(
+            Q(respuestas_data__p9_ptee_conoce='SI') | Q(respuestas_data__v2_p9_ptee_escuchado='SI')
+        ).count()
         no_conocen_ptee = total_ptee - conocen_ptee
         pct_conoce_ptee = round((conocen_ptee / total_ptee) * 100, 1)
     else:
@@ -333,7 +341,22 @@ def editar_empresa(request, id):
 
 
 
-# Asegúrate de importar RegistroEncuesta arriba
+def _conteo_pregunta(registros, pregunta):
+    """Cuántos registros eligieron cada opción de una pregunta del catálogo."""
+    etiquetas = [etiqueta for _, etiqueta in pregunta['opciones']]
+    conteos = [
+        registros.filter(**{f"respuestas_data__{pregunta['name']}": valor}).count()
+        for valor, _ in pregunta['opciones']
+    ]
+    return {
+        'id': pregunta['name'],
+        'numero': pregunta['numero'],
+        'texto': pregunta['texto'],
+        'etiquetas': etiquetas,
+        'conteos': conteos,
+        'leyenda': list(zip(etiquetas, conteos)),
+    }
+
 
 @login_required
 def ver_metricas(request, id):
@@ -404,8 +427,9 @@ def ver_metricas(request, id):
     data_tipos = [item['total'] for item in data_distribucion]
 
     # B) SAGRILAFT (Si aplica)
+    # (B y D son las preguntas de la V1; la V2 se calcula en F)
     stats_sagrilaft = {}
-    if empresa.tiene_sagrilaft:
+    if empresa.tiene_sagrilaft and empresa.version_encuesta == V1:
         # Pregunta 5: Conocimiento del Sistema
         conocen = registros_anio.filter(respuestas_data__p5_sagrilaft_conoce='SI').count()
         no_conocen = total - conocen
@@ -431,7 +455,7 @@ def ver_metricas(request, id):
 
     # D) PTEE (Si aplica)
     stats_ptee = {}
-    if empresa.tiene_ptee:
+    if empresa.tiene_ptee and empresa.version_encuesta == V1:
         # Pregunta 9: Conocimiento del PTEE
         conocen_ptee = registros_anio.filter(respuestas_data__p9_ptee_conoce='SI').count()
         no_conocen_ptee = total - conocen_ptee
@@ -452,8 +476,28 @@ def ver_metricas(request, id):
                 'no': no_count
             })
 
+    # F) Encuesta versión 2: una gráfica por pregunta, solo con registros de la V2
+    bloques_v2 = []
+    if empresa.version_encuesta == V2:
+        registros_v2 = registros_anio.filter(respuestas_data__version_encuesta=V2)
+        modulos = [
+            ('sagrilaft', 'Indicadores SAGRILAFT', empresa.tiene_sagrilaft),
+            ('ptee', 'Indicadores PTEE (Ética Empresarial)', empresa.tiene_ptee),
+        ]
+        for clave, titulo, activo in modulos:
+            if activo:
+                bloques_v2.append({
+                    'titulo': titulo,
+                    'preguntas': [_conteo_pregunta(registros_v2, p) for p in PREGUNTAS_V2[clave]],
+                })
+        bloques_v2.append({
+            'titulo': 'Interés en capacitación (clientes y proveedores)',
+            'preguntas': [_conteo_pregunta(registros_v2, PREGUNTA_CAPACITACION)],
+        })
+
     # 5. RENDERIZADO
     return render(request, 'dashboard/metricas.html', {
+        'bloques_v2': bloques_v2,
         'empresa': empresa,
         'total': total,
         'registros': registros_visuales,
@@ -548,7 +592,28 @@ def exportar_excel(request, id):
 
     # SEGURIDAD: Aplicar límite máximo
     total_registros = registros.count()
-    registros = registros[:MAX_EXPORT_RECORDS]
+    registros = list(registros[:MAX_EXPORT_RECORDS])
+
+    # Columnas de preguntas: las de la versión actual de la empresa y, si hay
+    # registros respondidos con otra versión, también las de esa (sin repetir).
+    versiones = {empresa.version_encuesta} | {version_de_registro(r) for r in registros}
+    modulos_activos = {
+        'sagrilaft': empresa.tiene_sagrilaft,
+        'sarlaft': empresa.tiene_sarlaft,
+        'ptee': empresa.tiene_ptee,
+    }
+    columnas_preguntas = []  # [(encabezado, clave en respuestas_data)]
+    claves_vistas = set()
+    for version in (V1, V2):
+        if version not in versiones:
+            continue
+        for modulo, prefijo, columnas in COLUMNAS_CSV[version]:
+            if modulo is not None and not modulos_activos[modulo]:
+                continue
+            for clave, etiqueta in columnas:
+                if clave not in claves_vistas:
+                    claves_vistas.add(clave)
+                    columnas_preguntas.append((f'{prefijo} - {etiqueta}', clave))
 
     # 2. PREPARAMOS EL ARCHIVO HTTP (Tipo CSV compatible con Excel)
     response = HttpResponse(content_type='text/csv')
@@ -564,7 +629,7 @@ def exportar_excel(request, id):
     # 3. ESCRIBIMOS EL ENCABEZADO
     headers = [
         'ID', 'Fecha Registro', 'Tipo Tercero', 'Nombre / Razón Social',
-        'Nombre del Diligenciante', 'Área', 'Cargo', 'IP Origen'
+        'Nombre del Diligenciante', 'Área', 'Cargo', 'IP Origen', 'Versión Encuesta'
     ]
 
     # Columnas de campos adicionales personalizados (ej: NIT/Cédula)
@@ -575,30 +640,8 @@ def exportar_excel(request, id):
     for pregunta in preguntas_seccion1:
         headers.append(pregunta.get('texto', pregunta.get('name', 'Pregunta'))[:50])
 
-    # Agregamos columnas dinámicas según lo contratado
-    if empresa.tiene_sagrilaft:
-        headers.extend([
-            'SAGRILAFT - ¿Conoce Sistema?',
-            'SAGRILAFT - ¿Datos Actualizados?',
-            'SAGRILAFT - ¿Fue Informado?',
-            'SAGRILAFT - ¿Conoce Canales Denuncia?'
-        ])
-
-    if empresa.tiene_sarlaft:
-        headers.extend([
-            'SARLAFT - ¿Conoce Sistema?',
-            'SARLAFT - ¿Datos Actualizados?',
-            'SARLAFT - ¿Fue Informado?',
-            'SARLAFT - ¿Conoce Canales Denuncia?'
-        ])
-
-    if empresa.tiene_ptee:
-        headers.extend([
-            'PTEE - ¿Conoce Programa?',
-            'PTEE - ¿Conoce Código Ética?',
-            'PTEE - ¿Sabe Conflicto Interés?',
-            'PTEE - ¿Conoce Canales Soborno?'
-        ])
+    # Columnas de las preguntas según versión y módulos contratados
+    headers.extend(encabezado for encabezado, _ in columnas_preguntas)
 
     headers.append('Observaciones')
     writer.writerow(headers)
@@ -615,7 +658,8 @@ def exportar_excel(request, id):
             data.get('nombre_contacto', '-'),
             reg.area,
             reg.cargo,
-            reg.ip_origen
+            reg.ip_origen,
+            version_de_registro(reg),
         ]
 
         # Datos de campos adicionales personalizados
@@ -626,29 +670,7 @@ def exportar_excel(request, id):
         for pregunta in preguntas_seccion1:
             row.append(data.get(pregunta.get('name', ''), '-'))
 
-        if empresa.tiene_sagrilaft:
-            row.extend([
-                data.get('p5_sagrilaft_conoce', '-'),
-                data.get('p6_sagrilaft_actualizado', '-'),
-                data.get('p7_sagrilaft_informado', '-'),
-                data.get('p8_sagrilaft_denuncia', '-')
-            ])
-
-        if empresa.tiene_sarlaft:
-            row.extend([
-                data.get('p5_sarlaft_conoce', '-'),
-                data.get('p6_sarlaft_actualizado', '-'),
-                data.get('p7_sarlaft_informado', '-'),
-                data.get('p8_sarlaft_denuncia', '-')
-            ])
-
-        if empresa.tiene_ptee:
-            row.extend([
-                data.get('p9_ptee_conoce', '-'),
-                data.get('p10_ptee_codigo', '-'),
-                data.get('p11_ptee_conflicto', '-'),
-                data.get('p12_ptee_corrupcion', '-')
-            ])
+        row.extend(data.get(clave, '-') for _, clave in columnas_preguntas)
 
         row.append(data.get('observaciones', ''))
 

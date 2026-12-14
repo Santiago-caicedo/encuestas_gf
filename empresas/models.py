@@ -11,6 +11,14 @@ class EmpresaClienteQuerySet(models.QuerySet):
 
 class EmpresaCliente(models.Model):
 
+    # Versiones de la encuesta pública (preguntas en formularios/encuestas.py)
+    VERSION_1 = 'V1'
+    VERSION_2 = 'V2'
+    OPCIONES_VERSION = [
+        (VERSION_1, 'Versión 1 – Encuesta original'),
+        (VERSION_2, 'Versión 2 – Conocimiento y capacitación'),
+    ]
+
     # Opciones para el selector
     OPCIONES_ALIADO = [
         ('GFR', 'Gestión Financiera de Riesgos'),
@@ -36,6 +44,15 @@ class EmpresaCliente(models.Model):
     tiene_sagrilaft = models.BooleanField(default=True, verbose_name="Activar Bloque SAGRILAFT")
     tiene_sarlaft = models.BooleanField(default=False)
     tiene_ptee = models.BooleanField(default=False, verbose_name="Activar Bloque PTEE")
+
+    # Las empresas que ya existían quedaron en V1 (ver migración 0006);
+    # las nuevas arrancan con la V2.
+    version_encuesta = models.CharField(
+        max_length=10,
+        choices=OPCIONES_VERSION,
+        default=VERSION_2,
+        verbose_name="Versión de la encuesta",
+    )
 
     activo = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

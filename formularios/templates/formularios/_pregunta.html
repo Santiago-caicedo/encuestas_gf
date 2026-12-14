@@ -1,0 +1,11 @@
+{# Una pregunta de selección única. Espera 'p' con numero, texto, name y opciones. #}
+<div class="p-5 rounded-2xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-200">
+    <p class="font-extrabold text-slate-900 mb-3 text-base">
+        {{ p.numero }}. {{ p.texto }} <span class="text-red-500">*</span>
+    </p>
+    <div class="space-y-3 pl-1">
+        {% for valor, etiqueta in p.opciones %}
+        <label class="flex items-center space-x-3 cursor-pointer"><input type="radio" name="{{ p.name }}" value="{{ valor }}"{% if forloop.first %} required{% endif %}> <span class="text-slate-700 font-semibold">{{ etiqueta }}</span></label>
+        {% endfor %}
+    </div>
+</div>

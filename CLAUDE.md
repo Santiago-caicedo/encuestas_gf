@@ -50,8 +50,15 @@ gestion_riesgos/
 - logo, color_primario, email_soporte
 - tiene_sagrilaft, tiene_sarlaft, tiene_ptee  # Módulos activos
 - config_encuesta (JSONField)  # Configuración personalizada de encuesta
+- version_encuesta: 'V1' | 'V2'  # Versión de la encuesta pública
 - activo, created_at
 ```
+
+### Versiones de encuesta (`formularios/encuestas.py`)
+- **V1**: encuesta original; preguntas escritas a mano en `encuesta_publica.html` (claves `p5_sagrilaft_conoce`...). Las empresas creadas antes de la migración 0006 quedaron en V1.
+- **V2**: conocimiento SAGRILAFT/PTEE + pregunta 13 de interés en capacitación (solo CLIENTE/PROVEEDOR). Preguntas, métricas y columnas del CSV salen del catálogo `PREGUNTAS_V2`; claves con prefijo `v2_`. Es el valor por defecto de las empresas nuevas.
+- Cada registro guarda `respuestas_data['version_encuesta']` (si falta, es V1). El CSV incluye las columnas de todas las versiones presentes en los registros.
+- SARLAFT no tiene preguntas V2: si está activo, se muestra el bloque SARLAFT de la V1.
 
 ### RegistroEncuesta (`formularios/models.py`)
 ```python

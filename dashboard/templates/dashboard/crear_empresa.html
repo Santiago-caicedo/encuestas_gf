@@ -72,6 +72,12 @@
                         <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
                             <i class="fas fa-file-contract text-slate-400"></i> Servicios Contratados
                         </h3>
+                        <div class="mb-6">
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Versión de la encuesta</label>
+                            {{ form.version_encuesta }}
+                            <p class="text-xs text-slate-400 mt-1">La versión 2 trae las preguntas de conocimiento SAGRILAFT/PTEE y la pregunta de interés en capacitación para clientes y proveedores. Cambiarla no borra las respuestas ya recibidas.</p>
+                        </div>
+
                         <p class="text-sm text-slate-500 mb-4">Selecciona qué módulos de encuesta podrá ver este cliente.</p>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">

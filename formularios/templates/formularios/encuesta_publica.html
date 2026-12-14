@@ -178,7 +178,7 @@
                     ENCUESTA DE CUMPLIMIENTO 
                     {% if empresa.tiene_sagrilaft %}SAGRILAFT {% endif %}
                     {% if empresa.tiene_sarlaft %}SARLAFT {% endif %}
-                    {% if empresa.tiene_ptee %}Y PTEE{% endif %} 2025
+                    {% if empresa.tiene_ptee %}Y PTEE{% endif %} {% now "Y" %}
                 </h2>
 
                 <div class="mt-5 text-sm text-slate-600 text-justify space-y-3 bg-slate-50 p-6 rounded-2xl border border-slate-200">
@@ -316,6 +316,11 @@
                     </span>
                 </div>
 
+                {% if es_v2 %}
+                <div class="space-y-6">
+                    {% for p in preguntas_v2.sagrilaft %}{% include 'formularios/_pregunta.html' %}{% endfor %}
+                </div>
+                {% else %}
                 <div class="space-y-6">
                     <div class="p-5 rounded-2xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-200">
                         <p class="font-extrabold text-slate-900 mb-3 text-base">
@@ -359,6 +364,7 @@
                         </div>
                     </div>
                 </div>
+                {% endif %}
             </div>
             {% endif %}
 
@@ -438,6 +444,11 @@
                     </span>
                 </div>
 
+                {% if es_v2 %}
+                <div class="space-y-6">
+                    {% for p in preguntas_v2.ptee %}{% include 'formularios/_pregunta.html' %}{% endfor %}
+                </div>
+                {% else %}
                 <div class="space-y-6">
                     <div class="p-5 rounded-2xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-200">
                         <p class="font-extrabold text-slate-900 mb-3 text-base">
@@ -480,14 +491,49 @@
                         </div>
                     </div>
                 </div>
+                {% endif %}
             </div>
             {% endif %}
 
             <div class="card-soft p-7">
                 <div class="flex items-center gap-3 mb-6 pb-3 border-b border-slate-100">
                     <span class="bg-slate-900 text-white w-9 h-9 rounded-full flex items-center justify-center text-sm font-extrabold shadow-sm">{{ secciones.observaciones }}</span>
-                    <h3 class="text-lg font-extrabold text-slate-900">Observaciones</h3>
+                    <h3 class="text-lg font-extrabold text-slate-900">{% if es_v2 %}Capacitación y observaciones{% else %}Observaciones{% endif %}</h3>
                 </div>
+
+                {% if es_v2 %}
+                {# Pregunta 13: solo para clientes y proveedores. Oculta y deshabilitada #}
+                {# hasta que se elige uno de esos tipos (los radios deshabilitados no se envían). #}
+                <div id="bloque-capacitacion" class="hidden mb-6">
+                    <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200">
+                        <p class="font-extrabold text-slate-900 mb-3 text-base">
+                            {{ pregunta_capacitacion.numero }}. {{ pregunta_capacitacion.texto }} <span class="text-red-500">*</span>
+                        </p>
+                        <div class="space-y-3 pl-1">
+                            {% for valor, etiqueta in pregunta_capacitacion.opciones %}
+                            <label class="flex items-center space-x-3 cursor-pointer"><input type="radio" name="{{ pregunta_capacitacion.name }}" value="{{ valor }}" disabled> <span class="text-slate-700 font-semibold">{{ etiqueta }}</span></label>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+                {{ tipos_capacitacion|json_script:"tipos-capacitacion" }}
+                <script>
+                    (function () {
+                        var select = document.querySelector('select[name="tipo_tercero"]');
+                        var bloque = document.getElementById('bloque-capacitacion');
+                        var tipos = JSON.parse(document.getElementById('tipos-capacitacion').textContent);
+                        var radios = bloque.querySelectorAll('input[type="radio"]');
+                        function actualizar() {
+                            var aplica = tipos.indexOf(select.value) !== -1;
+                            bloque.classList.toggle('hidden', !aplica);
+                            radios.forEach(function (r) { r.disabled = !aplica; });
+                            radios[0].required = aplica;
+                        }
+                        select.addEventListener('change', actualizar);
+                        actualizar();
+                    })();
+                </script>
+                {% endif %}
                 <label class="block font-extrabold text-slate-900 mb-2">Comentarios adicionales</label>
                 <p class="text-sm text-slate-500 mb-3 font-semibold">¿Le gustaría compartir algún comentario adicional relacionado con la encuesta realizada?</p>
                 <textarea name="observaciones" rows="3" class="w-full p-4 border border-slate-300 rounded-xl outline-none resize-none bg-white" placeholder="Escriba aquí sus comentarios..."></textarea>

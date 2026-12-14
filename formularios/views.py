@@ -1,6 +1,7 @@
 from django.shortcuts import render, get_object_or_404, redirect
 from empresas.models import EmpresaCliente
 from .models import RegistroEncuesta
+from .encuestas import V2, PREGUNTAS_V2, PREGUNTA_CAPACITACION, TIPOS_CON_CAPACITACION
 from core.security import sanitize_string, sanitize_dict, get_client_ip, rate_limit
 
 
@@ -34,6 +35,13 @@ def ver_encuesta_publica(request, slug):
         campos_excluidos = ['csrfmiddlewaretoken', 'nombre', 'area', 'cargo', 'tipo_tercero']
         respuestas_raw = {k: v for k, v in datos.items() if k not in campos_excluidos}
         respuestas_sanitizadas = sanitize_dict(respuestas_raw)
+
+        # Qué versión de la encuesta respondió (para métricas y exportación)
+        respuestas_sanitizadas['version_encuesta'] = empresa.version_encuesta
+
+        # La pregunta de capacitación solo aplica a clientes y proveedores
+        if datos.get('tipo_tercero') not in TIPOS_CON_CAPACITACION:
+            respuestas_sanitizadas.pop(PREGUNTA_CAPACITACION['name'], None)
 
         # Guardamos la respuesta con datos sanitizados
         RegistroEncuesta.objects.create(
@@ -73,6 +81,10 @@ def ver_encuesta_publica(request, slug):
         'tipos_tercero': tipos_tercero,
         'campos_seccion1': campos_seccion1,
         'preguntas_seccion1': preguntas_seccion1,
+        'es_v2': empresa.version_encuesta == V2,
+        'preguntas_v2': PREGUNTAS_V2,
+        'pregunta_capacitacion': PREGUNTA_CAPACITACION,
+        'tipos_capacitacion': TIPOS_CON_CAPACITACION,
     })
 
 

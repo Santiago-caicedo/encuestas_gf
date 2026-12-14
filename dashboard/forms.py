@@ -9,8 +9,9 @@ from core.security import validate_hex_color
 class EmpresaForm(forms.ModelForm):
     class Meta:
         model = EmpresaCliente
-        fields = ['nombre', 'slug', 'aliado', 'logo', 'color_primario', 'email_soporte', 'tiene_sagrilaft', 'tiene_sarlaft', 'tiene_ptee', 'solo_superadmin']
+        fields = ['nombre', 'slug', 'aliado', 'logo', 'color_primario', 'email_soporte', 'version_encuesta', 'tiene_sagrilaft', 'tiene_sarlaft', 'tiene_ptee', 'solo_superadmin']
         widgets = {
+            'version_encuesta': forms.Select(attrs={'class': 'w-full p-2 border rounded border-gray-300 bg-white'}),
             'nombre': forms.TextInput(attrs={'class': 'w-full p-2 border rounded border-gray-300'}),
             'aliado': forms.Select(attrs={'class': 'w-full p-2 border rounded border-gray-300 bg-white'}),
             'slug': forms.TextInput(attrs={'class': 'w-full p-2 border rounded border-gray-300 bg-gray-50'}),
