@@ -101,6 +101,7 @@ El campo `config_encuesta` en `EmpresaCliente` permite personalizar encuestas po
 | `/empresas/` | `lista_empresas` | CRUD empresas |
 | `/empresa/<id>/metricas/` | `ver_metricas` | Métricas por empresa |
 | `/empresa/<id>/exportar/` | `exportar_excel` | Exportar CSV |
+| `/empresa/<id>/tablero-pdf/?vigencia=AAAA` | `tablero_pdf` | Tablero estratégico en PDF (ReportLab) |
 | `/usuarios/` | `usuarios_internos` | Gestión usuarios (superuser) |
 
 ## Seguridad Implementada
@@ -168,6 +169,12 @@ AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_STORAGE_BUCKET_NAME=vadomdata
 ```
+
+## Tablero y reporte PDF
+
+- `dashboard/tablero.py` → `calcular_tablero(empresa, anio)`: único cálculo de cifras; lo usan la página del tablero (`ver_metricas`) y el PDF. Cualquier indicador nuevo va aquí.
+- `dashboard/reporte_pdf.py` → `generar_pdf_tablero()`: PDF con ReportLab (Python puro). Incluye resumen ejecutivo con semáforo, distribución por tercero, evolución mensual, una gráfica por pregunta y un anexo con los últimos 50 registros.
+- ReportLab está fijado en 4.5.1 porque la 5.x exige Pillow 13 y el proyecto usa Pillow 12.
 
 ## Notas de Desarrollo
 

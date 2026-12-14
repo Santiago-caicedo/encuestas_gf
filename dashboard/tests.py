@@ -4,6 +4,7 @@ import io
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from empresas.models import EmpresaCliente
 from formularios.models import RegistroEncuesta
@@ -134,6 +135,38 @@ class MetricasTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.context['conocen_sagrilaft'], 2)
         self.assertEqual(respuesta.context['conocen_ptee'], 1)
+
+    def test_pdf_v2(self):
+        empresa = self.crear('nueva', 'V2', {
+            'version_encuesta': 'V2', 'nombre_contacto': 'Ana & <b>Cía</b>',
+            'v2_p5_sagrilaft_escuchado': 'SI', 'v2_p13_interes_capacitacion': 'NO',
+        })
+        anio = timezone.localtime(empresa.registros.get().fecha_registro).year
+        respuesta = self.client.get(reverse('tablero_pdf', args=[empresa.id]), {'vigencia': anio})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta['Content-Type'], 'application/pdf')
+        self.assertIn(f'Tablero_nueva_{anio}.pdf', respuesta['Content-Disposition'])
+        self.assertTrue(respuesta.content.startswith(b'%PDF'))
+
+    def test_pdf_v1_y_vigencia_sin_respuestas(self):
+        empresa = self.crear('vieja', 'V1', {'p5_sagrilaft_conoce': 'SI'})
+        url = reverse('tablero_pdf', args=[empresa.id])
+        for vigencia in (timezone.now().year, 2001, 'no-es-un-anio'):
+            respuesta = self.client.get(url, {'vigencia': vigencia})
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertTrue(respuesta.content.startswith(b'%PDF'))
+
+    def test_pdf_respeta_empresas_ocultas(self):
+        empresa = self.crear('oculta', 'V2', {'version_encuesta': 'V2'})
+        empresa.solo_superadmin = True
+        empresa.save()
+        respuesta = self.client.get(reverse('tablero_pdf', args=[empresa.id]))
+        self.assertEqual(respuesta.status_code, 404)
+
+    def test_tablero_tiene_boton_pdf(self):
+        empresa = self.crear('vieja', 'V1', {'p5_sagrilaft_conoce': 'SI'})
+        respuesta = self.client.get(reverse('ver_metricas', args=[empresa.id]), {'vigencia': 2025})
+        self.assertContains(respuesta, reverse('tablero_pdf', args=[empresa.id]) + '?vigencia=2025')
 
     def test_formulario_de_empresa_ofrece_la_version(self):
         respuesta = self.client.get(reverse('crear_empresa'))

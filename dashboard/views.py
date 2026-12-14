@@ -8,9 +8,9 @@ from empresas.models import EmpresaCliente
 from django.contrib.auth.models import User
 from django.db.models import Count, Q, Avg
 from formularios.models import RegistroEncuesta
-from formularios.encuestas import (
-    V1, V2, PREGUNTAS_V2, PREGUNTA_CAPACITACION, COLUMNAS_CSV, version_de_registro,
-)
+from formularios.encuestas import V1, V2, COLUMNAS_CSV, version_de_registro
+from .tablero import calcular_tablero, anio_de_request
+from .reporte_pdf import generar_pdf_tablero
 from django.core.paginator import Paginator
 import csv
 from django.http import HttpResponse
@@ -341,70 +341,29 @@ def editar_empresa(request, id):
 
 
 
-def _conteo_pregunta(registros, pregunta):
-    """Cuántos registros eligieron cada opción de una pregunta del catálogo."""
-    etiquetas = [etiqueta for _, etiqueta in pregunta['opciones']]
-    conteos = [
-        registros.filter(**{f"respuestas_data__{pregunta['name']}": valor}).count()
-        for valor, _ in pregunta['opciones']
-    ]
-    return {
-        'id': pregunta['name'],
-        'numero': pregunta['numero'],
-        'texto': pregunta['texto'],
-        'etiquetas': etiquetas,
-        'conteos': conteos,
-        'leyenda': list(zip(etiquetas, conteos)),
-    }
-
-
 @login_required
 def ver_metricas(request, id):
     empresa = get_object_or_404(EmpresaCliente.objects.visibles_para(request.user), id=id)
 
-    # Configuración personalizada de encuesta (si existe)
-    config = empresa.config_encuesta or {}
-    tipos_tercero_config = config.get('tipos_tercero', [])
-    preguntas_seccion1 = config.get('preguntas_seccion1', [])
-
-    # Crear mapeo de value -> label para tipos de tercero personalizados
-    tipos_tercero_map = {t['value']: t['label'] for t in tipos_tercero_config} if tipos_tercero_config else {
-        'CLIENTE': 'Cliente',
-        'PROVEEDOR': 'Proveedor',
-        'EMPLEADO': 'Empleado',
-        'OTRO': 'Otro'
-    }
-
-    # 1. GESTIÓN DE AÑOS (VIGENCIAS)
-    # Extraemos los años disponibles en los registros para llenar el selector
-    anios_disponibles = empresa.registros.annotate(anio=ExtractYear('fecha_registro')).values_list('anio', flat=True).distinct().order_by('-anio')
-
+    # 1. VIGENCIAS: años con registros, más el actual aunque aún no tenga
+    anio_seleccionado = anio_de_request(request)
     anio_actual = datetime.date.today().year
-
-    # Intentamos obtener el año de la URL, si no, usamos el actual
-    try:
-        anio_seleccionado = int(request.GET.get('vigencia', anio_actual))
-    except ValueError:
-        anio_seleccionado = anio_actual
-
-    # Aseguramos que el año actual aparezca en la lista aunque no haya registros aún
-    lista_anios = list(anios_disponibles)
+    lista_anios = list(
+        empresa.registros.annotate(anio=ExtractYear('fecha_registro'))
+        .values_list('anio', flat=True).distinct().order_by('-anio')
+    )
     if anio_actual not in lista_anios:
         lista_anios.insert(0, anio_actual)
 
-    # 2. QUERYSET BASE (Filtrado por Año)
-    # Todos los cálculos estadísticos se basan en este conjunto del año seleccionado
-    registros_anio = empresa.registros.filter(fecha_registro__year=anio_seleccionado).order_by('-fecha_registro')
-    total = registros_anio.count()
+    # 2. CÁLCULO DEL TABLERO (compartido con el reporte PDF)
+    datos = calcular_tablero(empresa, anio_seleccionado)
 
-    # 3. FILTROS ADICIONALES (Solo para la Tabla Visual)
-    # Estos filtros permiten buscar en la tabla sin afectar los gráficos globales del año
+    # 3. FILTROS ADICIONALES (solo para la tabla, no afectan las gráficas)
     f_tipo = request.GET.get('tipo')
     f_inicio = request.GET.get('fecha_inicio')
     f_fin = request.GET.get('fecha_fin')
 
-    registros_tabla = registros_anio
-
+    registros_tabla = datos['registros_anio']
     if f_tipo:
         registros_tabla = registros_tabla.filter(tipo_tercero=f_tipo)
     if f_inicio:
@@ -412,109 +371,38 @@ def ver_metricas(request, id):
     if f_fin:
         registros_tabla = registros_tabla.filter(fecha_registro__date__lte=f_fin)
 
-    # Limitamos a 50 para no saturar el DOM, el resto se ve en "Ver Todos"
-    registros_visuales = registros_tabla[:50]
-
-    # 4. CÁLCULO DE GRÁFICOS Y KPIs
-
-    # A) Demografía (Distribución por Tipo de Tercero)
-    # NOTA: .order_by() vacío al final es CRÍTICO para limpiar el ordenamiento por fecha
-    # y permitir que el annotate agrupe correctamente.
-    data_distribucion = registros_anio.values('tipo_tercero').annotate(total=Count('id')).order_by()
-
-    # Usar labels personalizados si existen
-    labels_tipos = [tipos_tercero_map.get(item['tipo_tercero'], item['tipo_tercero']) for item in data_distribucion]
-    data_tipos = [item['total'] for item in data_distribucion]
-
-    # B) SAGRILAFT (Si aplica)
-    # (B y D son las preguntas de la V1; la V2 se calcula en F)
-    stats_sagrilaft = {}
-    if empresa.tiene_sagrilaft and empresa.version_encuesta == V1:
-        # Pregunta 5: Conocimiento del Sistema
-        conocen = registros_anio.filter(respuestas_data__p5_sagrilaft_conoce='SI').count()
-        no_conocen = total - conocen
-        stats_sagrilaft['conocimiento'] = [conocen, no_conocen]
-
-        # Pregunta 8: Canales de Denuncia
-        saben_denunciar = registros_anio.filter(respuestas_data__p8_sagrilaft_denuncia='SI').count()
-        no_saben = total - saben_denunciar
-        stats_sagrilaft['denuncia'] = [saben_denunciar, no_saben]
-
-    # C) SARLAFT (NUEVO - Si aplica)
-    stats_sarlaft = {}
-    if empresa.tiene_sarlaft:
-        # Pregunta 5: Conocimiento del Sistema SARLAFT
-        conocen_sar = registros_anio.filter(respuestas_data__p5_sarlaft_conoce='SI').count()
-        no_conocen_sar = total - conocen_sar
-        stats_sarlaft['conocimiento'] = [conocen_sar, no_conocen_sar]
-
-        # Pregunta 8: Canales de Denuncia SARLAFT
-        saben_denunciar_sar = registros_anio.filter(respuestas_data__p8_sarlaft_denuncia='SI').count()
-        no_saben_sar = total - saben_denunciar_sar
-        stats_sarlaft['denuncia'] = [saben_denunciar_sar, no_saben_sar]
-
-    # D) PTEE (Si aplica)
-    stats_ptee = {}
-    if empresa.tiene_ptee and empresa.version_encuesta == V1:
-        # Pregunta 9: Conocimiento del PTEE
-        conocen_ptee = registros_anio.filter(respuestas_data__p9_ptee_conoce='SI').count()
-        no_conocen_ptee = total - conocen_ptee
-        stats_ptee['conocimiento'] = [conocen_ptee, no_conocen_ptee]
-
-    # E) Preguntas adicionales de Sección 1 (si hay configuración personalizada)
-    stats_preguntas_adicionales = []
-    if preguntas_seccion1 and total > 0:
-        for pregunta in preguntas_seccion1:
-            nombre = pregunta.get('name', '')
-            texto = pregunta.get('texto', '')
-            si_count = registros_anio.filter(**{f'respuestas_data__{nombre}': 'SI'}).count()
-            no_count = total - si_count
-            stats_preguntas_adicionales.append({
-                'nombre': nombre,
-                'texto': texto,
-                'si': si_count,
-                'no': no_count
-            })
-
-    # F) Encuesta versión 2: una gráfica por pregunta, solo con registros de la V2
-    bloques_v2 = []
-    if empresa.version_encuesta == V2:
-        registros_v2 = registros_anio.filter(respuestas_data__version_encuesta=V2)
-        modulos = [
-            ('sagrilaft', 'Indicadores SAGRILAFT', empresa.tiene_sagrilaft),
-            ('ptee', 'Indicadores PTEE (Ética Empresarial)', empresa.tiene_ptee),
-        ]
-        for clave, titulo, activo in modulos:
-            if activo:
-                bloques_v2.append({
-                    'titulo': titulo,
-                    'preguntas': [_conteo_pregunta(registros_v2, p) for p in PREGUNTAS_V2[clave]],
-                })
-        bloques_v2.append({
-            'titulo': 'Interés en capacitación (clientes y proveedores)',
-            'preguntas': [_conteo_pregunta(registros_v2, PREGUNTA_CAPACITACION)],
-        })
-
-    # 5. RENDERIZADO
+    # 4. RENDERIZADO (la tabla se limita a 50; el resto se ve en "Ver Todos")
     return render(request, 'dashboard/metricas.html', {
-        'bloques_v2': bloques_v2,
         'empresa': empresa,
-        'total': total,
-        'registros': registros_visuales,
-        # Variables de contexto para filtros y años
+        'total': datos['total'],
+        'registros': registros_tabla[:50],
         'lista_anios': lista_anios,
         'anio_seleccionado': anio_seleccionado,
         'filtros': {'tipo': f_tipo, 'inicio': f_inicio, 'fin': f_fin},
         # Datos para Chart.js
-        'labels_tipos': labels_tipos,
-        'data_tipos': data_tipos,
-        'stats_sagrilaft': stats_sagrilaft,
-        'stats_sarlaft': stats_sarlaft,
-        'stats_ptee': stats_ptee,
+        'labels_tipos': datos['labels_tipos'],
+        'data_tipos': datos['data_tipos'],
+        'stats_sagrilaft': datos['stats_sagrilaft'],
+        'stats_sarlaft': datos['stats_sarlaft'],
+        'stats_ptee': datos['stats_ptee'],
+        'bloques_v2': datos['bloques_v2'],
         # Configuración personalizada
-        'tipos_tercero_config': tipos_tercero_config,
-        'stats_preguntas_adicionales': stats_preguntas_adicionales,
+        'tipos_tercero_config': datos['tipos_tercero_config'],
+        'stats_preguntas_adicionales': datos['stats_preguntas_adicionales'],
     })
+
+
+@login_required
+def tablero_pdf(request, id):
+    """Descarga el tablero estratégico de la vigencia en PDF."""
+    empresa = get_object_or_404(EmpresaCliente.objects.visibles_para(request.user), id=id)
+    anio = anio_de_request(request)
+    contenido = generar_pdf_tablero(empresa, anio, calcular_tablero(empresa, anio))
+
+    response = HttpResponse(contenido, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="Tablero_{empresa.slug}_{anio}.pdf"'
+    return response
+
 
 @login_required
 def ver_detalle_respuesta(request, id):

@@ -31,6 +31,9 @@
             <div class="h-8 w-px bg-slate-200 mx-2 hidden md:block"></div> <a href="{% url 'lista_empresas' %}" class="px-4 py-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-sm font-medium text-slate-600 transition-colors">
                 <i class="fas fa-arrow-left mr-2"></i> Volver
             </a>
+            <a href="{% url 'tablero_pdf' empresa.id %}?vigencia={{ anio_seleccionado }}" class="px-4 py-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-sm font-medium text-slate-600 transition-colors" title="Descargar el tablero de {{ anio_seleccionado }} en PDF">
+                <i class="fas fa-file-pdf mr-2 text-red-600"></i> Descargar PDF
+            </a>
             <a href="{% url 'ver_encuesta' empresa.slug %}" target="_blank" class="px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm">
                 <i class="fas fa-external-link-alt mr-2"></i> Ver Encuesta
             </a>
